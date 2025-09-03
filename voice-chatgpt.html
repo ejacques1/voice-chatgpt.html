@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice ChatGPT</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #343541;
+            color: white;
+            overflow: hidden;
+        }
+        
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 10px;
+            padding: 15px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            z-index: 1000;
+            backdrop-filter: blur(10px);
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-1px);
+        }
+        
+        .btn-primary {
+            background: #10a37f;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #0d8e68;
+        }
+        
+        .btn-danger {
+            background: #ef4444;
+            color: white;
+        }
+        
+        .btn-secondary {
+            background: #6b7280;
+            color: white;
+        }
+        
+        .status {
+            margin-left: auto;
+            padding: 8px 16px;
+            background: rgba(16, 163, 127, 0.2);
+            border-radius: 20px;
+            font-size: 14px;
+            border: 1px solid #10a37f;
+        }
+        
+        .listening {
+            animation: pulse 1.5s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .chatgpt-frame {
+            width: 100%;
+            height: 100vh;
+            border: none;
+            padding-top: 80px;
+            box-sizing: border-box;
+        }
+        
+        .volume-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .volume-slider {
+            width: 80px;
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        .mic-icon {
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <button id="startBtn" class="btn btn-primary">
+            <span class="mic-icon">🎤</span>
+            Start Voice
+        </button>
+        
+        <button id="listenBtn" class="btn btn-secondary hidden">
+            <span class="mic-icon">🎤</span>
+            Click to Talk
+        </button>
+        
+        <button id="stopListenBtn" class="btn btn-danger hidden">
+            <span class="mic-icon">⏹️</span>
+            Stop Listening
+        </button>
+        
+        <button id="muteBtn" class="btn btn-secondary">
+            <span>🔊</span>
+            Mute Voice
+        </button>
+        
+        <div class="volume-controls">
+            <span>Speed:</span>
+            <input type="range" id="speedSlider" class="volume-slider" min="0.5" max="2" step="0.1" value="1">
+            <span id="speedValue">1x</span>
+        </div>
+        
+        <div id="status" class="status">Ready to start</div>
+    </div>
+    
+    <iframe id="chatgptFrame" class="chatgpt-frame" src="https://chatgpt.com/" title="ChatGPT"></iframe>
+    
+    <script>
+        class VoiceChatGPT {
+            constructor() {
+                this.isListening = false;
+                this.isMuted = false;
+                this.recognition = null;
+                this.synthesis = window.speechSynthesis;
+                this.speechRate = 1;
+                
+                this.initElements();
+                this.initSpeechRecognition();
+                this.bindEvents();
+                this.setupFrameListener();
+            }
+            
+            initElements() {
+                this.startBtn = document.getElementById('startBtn');
+                this.listenBtn = document.getElementById('listenBtn');
+                this.stopListenBtn = document.getElementById('stopListenBtn');
+                this.muteBtn = document.getElementById('muteBtn');
+                this.status = document.getElementById('status');
+                this.speedSlider = document.getElementById('speedSlider');
+                this.speedValue = document.getElementById('speedValue');
+                this.frame = document.getElementById('chatgptFrame');
+            }
+            
+            initSpeechRecognition() {
+                if ('webkitSpeechRecognition' in window) {
+                    this.recognition = new webkitSpeechRecognition();
+                    this.recognition.continuous = false;
+                    this.recognition.interimResults = false;
+                    this.recognition.lang = 'en-US';
+                    
+                    this.recognition.onstart = () => {
+                        this.updateStatus('Listening... Speak now', true);
+                    };
+                    
+                    this.recognition.onresult = (event) => {
+                        const transcript = event.results[0][0].transcript;
+                        this.updateStatus(`Heard: "${transcript}"`);
+                        this.sendToChatGPT(transcript);
+                        this.stopListening();
+                    };
+                    
+                    this.recognition.onerror = (event) => {
+                        this.updateStatus(`Error: ${event.error}`, false);
+                        this.stopListening();
+                    };
+                    
+                    this.recognition.onend = () => {
+                        if (this.isListening) {
+                            this.stopListening();
+                        }
+                    };
+                } else {
+                    this.updateStatus('Speech recognition not supported');
+                }
+            }
+            
+            bindEvents() {
+                this.startBtn.addEventListener('click', () => this.startVoiceMode());
+                this.listenBtn.addEventListener('click', () => this.startListening());
+                this.stopListenBtn.addEventListener('click', () => this.stopListening());
+                this.muteBtn.addEventListener('click', () => this.toggleMute());
+                
+                this.speedSlider.addEventListener('input', (e) => {
+                    this.speechRate = parseFloat(e.target.value);
+                    this.speedValue.textContent = this.speechRate + 'x';
+                });
+            }
+            
+            setupFrameListener() {
+                // Listen for new messages in ChatGPT (simplified approach)
+                setInterval(() => {
+                    this.checkForNewResponses();
+                }, 3000);
+            }
+            
+            startVoiceMode() {
+                this.startBtn.classList.add('hidden');
+                this.listenBtn.classList.remove('hidden');
+                this.stopListenBtn.classList.remove('hidden');
+                this.updateStatus('Voice mode active - Click "Click to Talk" to speak');
+            }
+            
+            startListening() {
+                if (this.recognition && !this.isListening) {
+                    this.isListening = true;
+                    this.recognition.start();
+                    this.listenBtn.classList.add('hidden');
+                    this.stopListenBtn.classList.remove('hidden');
+                }
+            }
+            
+            stopListening() {
+                if (this.recognition && this.isListening) {
+                    this.isListening = false;
+                    this.recognition.stop();
+                    this.listenBtn.classList.remove('hidden');
+                    this.stopListenBtn.classList.add('hidden');
+                    this.updateStatus('Voice mode active - Click "Click to Talk" to speak');
+                }
+            }
+            
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                const muteIcon = this.isMuted ? '🔇' : '🔊';
+                const muteText = this.isMuted ? 'Unmute Voice' : 'Mute Voice';
+                this.muteBtn.innerHTML = `<span>${muteIcon}</span> ${muteText}`;
+                
+                if (this.isMuted) {
+                    this.synthesis.cancel();
+                }
+            }
+            
+            sendToCShatGPT(text) {
+                // This is a simplified version - in a real implementation, 
+                // you'd need to inject scripts into the ChatGPT iframe
+                // For now, we'll just show the user what was heard
+                console.log('Would send to ChatGPT:', text);
+                this.updateStatus(`Ready to send: "${text}" - Please type this in ChatGPT manually for now`);
+                
+                // Simulate sending text (you'd need more complex iframe communication)
+                // For demo purposes, we'll just speak a sample response
+                setTimeout(() => {
+                    this.speakText("I heard you say: " + text + ". Please type this in ChatGPT to continue the conversation.");
+                }, 1000);
+            }
+            
+            checkForNewResponses() {
+                // This is simplified - in a real version you'd monitor the ChatGPT DOM
+                // For demo purposes, this doesn't actually read from ChatGPT
+                // You'd need more complex cross-origin communication
+            }
+            
+            speakText(text) {
+                if (!this.isMuted && text) {
+                    this.synthesis.cancel(); // Cancel any ongoing speech
+                    
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = this.speechRate;
+                    utterance.pitch = 1;
+                    utterance.volume = 1;
+                    
+                    utterance.onstart = () => {
+                        this.updateStatus('Speaking...', true);
+                    };
+                    
+                    utterance.onend = () => {
+                        this.updateStatus('Voice mode active - Click "Click to Talk" to speak');
+                    };
+                    
+                    this.synthesis.speak(utterance);
+                }
+            }
+            
+            updateStatus(message, isActive = false) {
+                this.status.textContent = message;
+                if (isActive) {
+                    this.status.classList.add('listening');
+                } else {
+                    this.status.classList.remove('listening');
+                }
+            }
+        }
+        
+        // Initialize when page loads
+        window.addEventListener('load', () => {
+            new VoiceChatGPT();
+        });
+        
+        // Handle frame load errors
+        document.getElementById('chatgptFrame').addEventListener('error', () => {
+            document.getElementById('status').textContent = 'Error loading ChatGPT - Please refresh the page';
+        });
+    </script>
+</body>
+</html>
